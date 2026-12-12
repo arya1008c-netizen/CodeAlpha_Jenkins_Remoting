@@ -1,0 +1,37 @@
+pipeline {
+    agent none
+
+    options {
+        timestamps()
+    }
+
+    stages {
+        stage('Untrusted Build & Test (Sandbox Node)') {
+            // Runs inside isolated jenkins-sandbox-net with dropped Linux capabilities
+            agent { label 'sandbox' }
+            steps {
+                echo "Executing untrusted build on isolated sandbox node: ${env.NODE_NAME}"
+                sh '''
+                    echo "Running build & unit tests without access to production credentials..."
+                    mkdir -p build
+                    echo "artifact-v1.${BUILD_NUMBER}" > build/app-bundle.tar.gz
+                '''
+                // Transfer only the build output via Jenkins controller stash
+                stash includes: 'build/app-bundle.tar.gz', name: 'verified-bundle'
+            }
+        }
+
+        stage('Restricted Deployment (Isolated SSH Node)') {
+            // Only nodes labeled 'secure-deploy' on jenkins-control-net handle deployment
+            agent { label 'secure-deploy' }
+            steps {
+                echo "Deploying artifact on restricted node: ${env.NODE_NAME} (Trust Zone: ${env.TRUST_ZONE})"
+                unstash 'verified-bundle'
+                sh '''
+                    ls -lh build/app-bundle.tar.gz
+                    echo "Deployment completed from isolated trusted node."
+                '''
+            }
+        }
+    }
+}

@@ -1,0 +1,35 @@
+pipeline {
+    agent { label 'multiarch' }
+
+    options {
+        timestamps()
+    }
+
+    stages {
+        stage('Inspect Host & Cross-Compilation Toolchain') {
+            steps {
+                sh '''
+                    echo "Host architecture: $(uname -m)"
+                    which gcc aarch64-linux-gnu-gcc qemu-aarch64-static
+                '''
+            }
+        }
+
+        stage('Compile & Run ARM64 Binary via QEMU Remoting') {
+            steps {
+                sh '''
+                    cat << 'EOF' > hello.c
+#include <stdio.h>
+int main(void) {
+    printf("Hello from ARM64 binary executed on remote Jenkins agent!\\n");
+    return 0;
+}
+EOF
+                    aarch64-linux-gnu-gcc -static -o hello-arm64 hello.c
+                    file hello-arm64 || true
+                    qemu-aarch64-static ./hello-arm64
+                '''
+            }
+        }
+    }
+}

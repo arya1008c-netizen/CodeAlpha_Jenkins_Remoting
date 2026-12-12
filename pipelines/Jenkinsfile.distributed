@@ -1,0 +1,54 @@
+pipeline {
+    agent none
+
+    options {
+        timestamps()
+        disableConcurrentBuilds()
+    }
+
+    stages {
+        stage('Distribute Build & Test Across Remote Nodes') {
+            parallel {
+                stage('Build on amd64 Inbound Node') {
+                    agent { label 'linux-amd64' }
+                    steps {
+                        echo "Running on node: ${env.NODE_NAME} (Trust Zone: ${env.TRUST_ZONE})"
+                        sh '''
+                            uname -a
+                            hostname
+                            echo "Compiling amd64 artifacts on remote inbound agent..."
+                            mkdir -p dist
+                            echo "amd64-build-${BUILD_NUMBER}" > dist/amd64-artifact.txt
+                        '''
+                        archiveArtifacts artifacts: 'dist/amd64-artifact.txt', fingerprint: true
+                    }
+                }
+
+                stage('Cross-Build on Multi-Arch Node') {
+                    agent { label 'linux-arm64' }
+                    steps {
+                        echo "Running on node: ${env.NODE_NAME} (Arch: ${env.NODE_ARCH})"
+                        sh '''
+                            uname -a
+                            hostname
+                            mkdir -p dist
+                            echo "arm64-build-${BUILD_NUMBER}" > dist/arm64-artifact.txt
+                        '''
+                        archiveArtifacts artifacts: 'dist/arm64-artifact.txt', fingerprint: true
+                    }
+                }
+            }
+        }
+
+        stage('Aggregate on Secure SSH Node') {
+            agent { label 'secure-deploy' }
+            steps {
+                echo "Running aggregation on isolated SSH node: ${env.NODE_NAME}"
+                sh '''
+                    uname -a
+                    echo "Verified distributed build load across inbound-amd64 and inbound-arm64 nodes."
+                '''
+            }
+        }
+    }
+}

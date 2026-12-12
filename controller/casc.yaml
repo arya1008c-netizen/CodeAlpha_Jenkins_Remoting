@@ -1,0 +1,131 @@
+jenkins:
+  systemMessage: "CodeAlpha DevOps Task 2 — Jenkins Remoting & Node Isolation Lab"
+  # Security best practice: never execute builds directly on the controller
+  numExecutors: 0
+  mode: EXCLUSIVE
+  scmCheckoutRetryCount: 2
+  remotingSecurity:
+    enabled: true
+
+  agentProtocols:
+    - "JNLP4-connect"
+    - "Ping"
+
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: "${JENKINS_ADMIN_USER:-admin}"
+          password: "${JENKINS_ADMIN_PASSWORD:-admin123}"
+
+  authorizationStrategy:
+    roleBased:
+      roles:
+        global:
+          - name: "admin"
+            description: "Jenkins administrators"
+            permissions:
+              - "Overall/Administer"
+            entries:
+              - user: "${JENKINS_ADMIN_USER:-admin}"
+          - name: "developer"
+            description: "Read and trigger pipelines without modifying node configs"
+            permissions:
+              - "Overall/Read"
+              - "Job/Read"
+              - "Job/Build"
+              - "Job/Workspace"
+            entries:
+              - group: "authenticated"
+
+  nodes:
+    # 1. Inbound WebSocket/JNLP Agent (Linux x86_64 / amd64)
+    - permanent:
+        name: "inbound-amd64-node"
+        remoteFS: "/home/jenkins/agent"
+        numExecutors: 2
+        mode: EXCLUSIVE
+        labelString: "linux linux-amd64 inbound-jnlp sandbox"
+        retentionStrategy: "always"
+        launcher:
+          inbound:
+            webSocket: true
+            workDirSettings:
+              disabled: false
+              failIfWorkDirIsMissing: false
+              internalDir: "remoting"
+              workDirPath: "/home/jenkins/agent"
+        nodeProperties:
+          - envVars:
+              env:
+                - key: "NODE_ARCH"
+                  value: "amd64"
+                - key: "TRUST_ZONE"
+                  value: "sandbox"
+
+    # 2. Inbound WebSocket/JNLP Multi-Arch Cross-Build Agent (arm64 target support)
+    - permanent:
+        name: "inbound-arm64-node"
+        remoteFS: "/home/jenkins/agent"
+        numExecutors: 2
+        mode: EXCLUSIVE
+        labelString: "linux linux-arm64 multiarch cross-build"
+        retentionStrategy: "always"
+        launcher:
+          inbound:
+            webSocket: true
+            workDirSettings:
+              disabled: false
+              failIfWorkDirIsMissing: false
+              internalDir: "remoting"
+              workDirPath: "/home/jenkins/agent"
+        nodeProperties:
+          - envVars:
+              env:
+                - key: "NODE_ARCH"
+                  value: "arm64"
+                - key: "TRUST_ZONE"
+                  value: "build"
+
+    # 3. SSH Remoting Agent (Isolated Deployment Node)
+    - permanent:
+        name: "ssh-secure-deploy-node"
+        remoteFS: "/home/jenkins/agent"
+        numExecutors: 1
+        mode: EXCLUSIVE
+        labelString: "linux ssh-agent secure-deploy"
+        retentionStrategy: "always"
+        launcher:
+          ssh:
+            host: "jenkins-ssh-agent"
+            port: 22
+            credentialsId: "jenkins-ssh-agent-key"
+            launchTimeoutSeconds: 60
+            maxNumRetries: 5
+            retryWaitTime: 10
+            sshHostKeyVerificationStrategy:
+              nonVerifyingKeyVerificationStrategy: {}
+        nodeProperties:
+          - envVars:
+              env:
+                - key: "NODE_ARCH"
+                  value: "amd64"
+                - key: "TRUST_ZONE"
+                  value: "restricted-deploy"
+
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          - basicSSHUserPrivateKey:
+              scope: SYSTEM
+              id: "jenkins-ssh-agent-key"
+              username: "jenkins"
+              description: "SSH private key for ssh-secure-deploy-node"
+              privateKeySource:
+                directEntry:
+                  privateKey: "${JENKINS_SSH_PRIVATE_KEY:-}"
+
+unclassified:
+  location:
+    url: "${JENKINS_URL:-http://localhost:8080/}"
